@@ -1,3 +1,4 @@
+import {extractSpatial,scriptCounts,columnText,detectRasterGutter} from './pdf-layout.mjs';
 // Document extraction is strictly browser-local. All loaders use assets hosted on the same site.
 const asset=(p)=>new URL('/local-assets/'+p,window.location.origin).href;
 const PAGE_LIMIT=40,SCAN_LIMIT=12,MAX_FILE=15*1024*1024;
@@ -38,11 +39,34 @@ async function ocrWorker(progress){
 }
 async function imageCanvas(file){
  const img=await createImageBitmap(file);
- const ratio=Math.min(1,2100/Math.max(img.width,img.height));
+ const ratio=Math.min(1,3000/Math.max(img.width,img.height));
  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*ratio));canvas.height=Math.max(1,Math.round(img.height*ratio));
  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();return canvas;
 }
-export async function extractDocument(file,{ocr=false,progress=()=>{}}={}){
+async function ocrCanvas(worker,canvas,layout,splitHint){
+ const w=canvas.width,h=canvas.height;
+ const probe=document.createElement('canvas');probe.width=240;probe.height=Math.max(1,Math.round(h*240/w));
+ const ctx=probe.getContext('2d',{willReadFrequently:true});ctx.drawImage(canvas,0,0,probe.width,probe.height);
+ const detected=detectRasterGutter(ctx.getImageData(0,0,probe.width,probe.height).data,probe.width,probe.height);
+ probe.width=probe.height=0;
+ const bilingual=layout==='bilingual'||(layout==='auto'&&detected.bilingual);
+ if(!bilingual){
+  await worker.reinitialize(['ara','eng'],1);
+  await worker.setParameters({tessedit_pageseg_mode:'3'});
+  const r=await worker.recognize(canvas);
+  const text=(r.data?.text||'').trim();return {text,bilingual:false,needsOcr:text.length<20};
+ }
+ // Separate the two physical columns before recognition; no whole-page interleaving.
+ const ratio=Number.isFinite(splitHint)?splitHint:detected.bilingual?detected.split:.5;
+ const mid=Math.round(w*ratio),right={left:mid,top:0,width:w-mid,height:h},left={left:0,top:0,width:mid,height:h};
+ await worker.reinitialize('ara',1);await worker.setParameters({tessedit_pageseg_mode:'4'});
+ const ar=await worker.recognize(canvas,{rectangle:right});
+ await worker.reinitialize('eng',1);await worker.setParameters({tessedit_pageseg_mode:'4'});
+ const en=await worker.recognize(canvas,{rectangle:left});
+ const a=(ar.data?.text||'').trim(),e=(en.data?.text||'').trim(),ac=scriptCounts(a),ec=scriptCounts(e);
+ return {text:columnText(a,e),bilingual:true,needsOcr:ac.ar<8||ec.en<8};
+}
+export async function extractDocument(file,{ocr=false,layout='auto',progress=()=>{}}={}){
  const kind=fileKind(file);
  if(!kind)throw new Error('الملف غير مدعوم. استخدم PDF أو Word DOCX أو TXT أو صورة PNG/JPG/WebP.');
  if(file.size>MAX_FILE)throw new Error('حجم الملف يتجاوز 15 ميجابايت. قسّمه إلى ملفات صغيرة.');
@@ -53,38 +77,43 @@ export async function extractDocument(file,{ocr=false,progress=()=>{}}={}){
   const fn=mammoth.extractRawText||mammoth.default?.extractRawText;
   const buffer=await file.arrayBuffer();checkDocxZip(buffer);
   const r=await fn({arrayBuffer:buffer});
-  return {text:r.value||'',pages:null,scanned:0,kind,warning:'ملف Word: قد تختلف أرقام الصفحات؛ راجع ترتيب النص المستخرج.'};
+  return {text:r.value||'',pages:null,scanned:0,kind,warning:'ملف Word: راجع ترتيب النص المستخرج. إذا كانت الأعمدة مختلطة، احفظ المستند PDF واختر تنسيق عمودين.'};
  }
  if(kind==='image'){
-  if(!ocr)return {text:'',pages:1,scanned:1,kind,warning:'هذه صورة. استخدم زر استخراج النص من الصور محليًا.'};
+  if(!ocr)return {text:'',pages:1,scanned:1,kind,warning:'هذه صورة. استخدم زر القراءة الضوئية المحلية.'};
   let worker;const canvas=await imageCanvas(file);
-  try{worker=await ocrWorker(progress);const r=await worker.recognize(canvas);return {text:'[صفحة 1]\n'+(r.data?.text||''),pages:1,scanned:0,kind,warning:'نتيجة OCR تقديرية؛ صحّح أي أرقام أو كلمات قبل الفحص.'};}
-  finally{canvas.width=canvas.height=0;if(worker)await worker.terminate();}
+  try{
+   worker=await ocrWorker(progress);const r=await ocrCanvas(worker,canvas,layout);
+   return {text:'[صفحة 1]\n'+r.text,pages:1,scanned:r.needsOcr?1:0,kind,bilingual:r.bilingual,warning:r.needsOcr?'لم تكتمل القراءة؛ تحقق من النص والصورة واكتب الناقص قبل الفحص.':'تمت القراءة الضوئية'+(r.bilingual?' للعمود العربي والإنجليزي منفصلين':'')+'؛ راجع الأرقام والكلمات قبل الفحص.'};
+  }finally{canvas.width=canvas.height=0;if(worker)await worker.terminate();}
  }
  const loadingTask=await getPdf(file);
  let worker;
  try{
   const pdf=await loadingTask.promise;
   if(pdf.numPages>PAGE_LIMIT)throw new Error('المستند يتجاوز 40 صفحة؛ قسّمه للمحافظة على جودة الفحص.');
-  const pages=[];let scanned=0,processedOcr=0;
+  const pages=[];let missing=0,processedOcr=0,bilingualPages=0;
   for(let i=1;i<=pdf.numPages;i++){
    progress('صفحة '+i+' من '+pdf.numPages+' — استخراج النص محليًا');
-   const pg=await pdf.getPage(i);
-   const tc=await pg.getTextContent();let text='';
-   for(const item of tc.items){if(typeof item.str==='string')text+=item.str+(item.hasEOL?'\n':' ');}
-   if(text.trim().length<24){
-    scanned++;
-    if(ocr&&processedOcr<SCAN_LIMIT){
-     if(!worker)worker=await ocrWorker(progress);
-     const orig=pg.getViewport({scale:1});const v=pg.getViewport({scale:Math.min(2.4,2000/Math.max(orig.width,orig.height))});
-     const canvas=document.createElement('canvas');canvas.width=Math.round(v.width);canvas.height=Math.round(v.height);
-     try{await pg.render({canvasContext:canvas.getContext('2d'),viewport:v,canvas}).promise;const r=await worker.recognize(canvas);text=r.data?.text||'';processedOcr++;}
-     finally{canvas.width=canvas.height=0;}
-    }else if(ocr)text='[لم تتم قراءة هذه الصفحة؛ تجاوزت الحد المسموح لمجموعة الصور]';
+   const pg=await pdf.getPage(i),orig=pg.getViewport({scale:1});
+   const tc=await pg.getTextContent();
+   let result=extractSpatial(tc.items,orig,{layout});
+   if(ocr&&processedOcr<SCAN_LIMIT){
+    if(!worker)worker=await ocrWorker(progress);
+    const v=pg.getViewport({scale:Math.min(3.5,3000/Math.max(orig.width,orig.height))});
+    const canvas=document.createElement('canvas');canvas.width=Math.round(v.width);canvas.height=Math.round(v.height);
+    try{
+     await pg.render({canvasContext:canvas.getContext('2d'),viewport:v,canvas}).promise;
+     const scanned=await ocrCanvas(worker,canvas,layout==='auto'&&result.bilingual?'bilingual':layout,result.bilingual?result.split:undefined);
+     processedOcr++;
+     if(!scanned.needsOcr||result.needsOcr){result=scanned;}
+    }finally{canvas.width=canvas.height=0;}
    }
-   pages.push('[صفحة '+i+']\n'+text.trim());pg.cleanup();
+   if(result.needsOcr)missing++;
+   if(result.bilingual)bilingualPages++;
+   pages.push('[صفحة '+i+']\n'+result.text.trim());pg.cleanup();
   }
-  const warning=scanned?ocr?'استُخدم OCR لقراءة '+processedOcr+' صفحة؛ راجع دقته. '+(scanned>processedOcr?'بعض الصفحات لم تُقرأ؛ قسّم الملف.':''):'عُثر على '+scanned+' صفحة بلا نص كافٍ. استخرج النص من الصور قبل الفحص.':'راجع ترتيب النص المستخرج؛ خاصة الجداول والعقود ثنائية اللغة.';
-  return {text:pages.join('\n\n'),pages:pdf.numPages,scanned:ocr?Math.max(0,scanned-processedOcr):scanned,kind,warning};
+  const warning=(bilingualPages?'تم فصل الأعمدة العربية والإنجليزية في '+bilingualPages+' صفحة. ':'')+(ocr?'أعيدت قراءة '+processedOcr+' صفحة ضوئيًا'+(pdf.numPages>processedOcr?'؛ بقية الصفحات احتفظت بالنص الأصلي':'')+'. ':'')+(missing?'تعذر التحقق من اكتمال النص في '+missing+' صفحة. '+(ocr?'صحّح النص الناقص يدويًا أو قسّم المستند وأعد القراءة.':'جرّب زر إعادة القراءة الضوئية، خصوصًا إذا لم يظهر النص العربي.'):'راجع النص والأرقام قبل الفحص؛ لا تعتمد على OCR وحده.');
+  return {text:pages.join('\n\n'),pages:pdf.numPages,scanned:missing,kind,bilingual:bilingualPages>0,warning};
  }finally{await loadingTask.destroy();if(worker)await worker.terminate();}
 }

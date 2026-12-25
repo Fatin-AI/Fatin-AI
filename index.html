@@ -66,13 +66,15 @@
      </section>
      <section class="panel step-panel">
       <div class="step-heading"><span class="step-no">02</span><div><h3>العقد</h3><p>ارفع الملف أو الصق النص. تتم قراءة المستند داخل جهازك.</p></div></div>
+      <label class="textarea-label" for="fileLayout">تنسيق المستند (PDF أو صورة)</label>
+      <select id="fileLayout"><option value="auto">تلقائي — اكتشاف الأعمدة</option><option value="bilingual">عربي يمين · English left (عمودان)</option><option value="single">عمود واحد / مختلط</option></select>
       <div class="dropzone" id="dropzone">
        <button type="button" id="chooseFile" class="upload-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 20h12a2 2 0 0 0 2-2V9l-6-6H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Zm8-17v6h6M12 11v6m-3-3 3-3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><b>اختر ملف العقد</b><span>PDF · DOCX · TXT · صورة (حتى ١٥ MB)</span></button>
        <input id="fileInput" type="file" hidden accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,image/png,image/jpeg,image/webp">
       </div>
       <div id="fileMeta" class="file-meta" hidden><span id="fileName"></span><button type="button" id="removeFile" class="text-button">إزالة</button></div>
       <div id="fileMessage" class="notice" role="status" aria-live="polite" hidden></div>
-      <button id="ocrBtn" type="button" class="btn outline small" hidden>قراءة الصور ضوئيًا (OCR محلي)</button>
+      <button id="ocrBtn" type="button" class="btn outline small" hidden>إعادة القراءة الضوئية (OCR عربي وإنجليزي)</button>
       <div class="divider"><span>أو الصق نص العقد</span></div>
       <label class="textarea-label" for="contract">النص القابل للمراجعة</label>
       <textarea id="contract" rows="8" placeholder="الصق عقد العمل هنا أو ارفع الملف…"></textarea>

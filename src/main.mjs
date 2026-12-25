@@ -20,7 +20,7 @@ function update(){
  $('counter').classList.toggle('over',len>MAX_CHARS);
  localBtn.disabled=busy;
  aiBtn.disabled=busy||!availability.aiAvailable||!$('consent').checked;
- $('chooseFile').disabled=busy;$('redactBtn').disabled=busy;$('clearBtn').disabled=busy;$('removeFile').disabled=busy;$('ocrBtn').disabled=busy;
+ $('fileLayout').disabled=busy;$('chooseFile').disabled=busy;$('redactBtn').disabled=busy;$('clearBtn').disabled=busy;$('removeFile').disabled=busy;$('ocrBtn').disabled=busy;
  $('scopeNote').hidden=['private','unknown'].includes($('scope').value);
 }
 function invalidate(){lastResult=null;resultEl.hidden=true;isDemo=false;note('analysisStatus','');}
@@ -47,12 +47,12 @@ async function readFile(file,ocr=false){
  selectedFile=file;showFileName(file);$('ocrBtn').hidden=true;
  note('fileMessage',ocr?'تحميل محرك القراءة الضوئية المحلي… قد تستغرق القراءة بعض الوقت.':'استخراج النص داخل المتصفح…');
  try{
-  const data=await extractDocument(file,{ocr,progress:p=>{if(seq===ticket)note('fileMessage',p);}});
+  const data=await extractDocument(file,{ocr,layout:$('fileLayout').value,progress:p=>{if(seq===ticket)note('fileMessage',p);}});
   if(seq!==ticket)return;
   extraction=data;formText.value=data.text||'';update();
   const meaningful=formText.value.replace(/\[صفحة \d+\]/g,'').trim().length;
   const needsOcr=data.scanned>0;
-  $('ocrBtn').hidden=!needsOcr||!(data.kind==='pdf'||data.kind==='image');
+  $('ocrBtn').hidden=!(data.kind==='pdf'||data.kind==='image');
   if(needsOcr)note('fileMessage',data.warning||'عُثر على صور تحتاج قراءة ضوئية؛ استخدم زر OCR قبل الفحص.','warning');
   else if(meaningful<MIN_CHARS)note('fileMessage','النص المستخرج غير كافٍ. راجع الملف أو استخدم النص اليدوي.','warning');
   else note('fileMessage',data.warning||'تم استخراج النص بنجاح. راجعه ثم اختر الفحص.','');
@@ -66,6 +66,7 @@ for(const ev of ['dragenter','dragover'])zone.addEventListener(ev,e=>{e.preventD
 for(const ev of ['dragleave','drop'])zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('dragover');});
 zone.addEventListener('drop',e=>readFile(e.dataTransfer.files?.[0]));
 $('ocrBtn').addEventListener('click',()=>readFile(selectedFile,true));
+$('fileLayout').addEventListener('change',()=>{if(selectedFile&&!busy)readFile(selectedFile,false);});
 $('removeFile').addEventListener('click',()=>{if(busy)return;seq++;resetFile();formText.value='';invalidate();update();});
 $('clearBtn').addEventListener('click',()=>{if(busy)return;seq++;resetFile();formText.value='';$('consent').checked=false;$('accessCode').value='';note('redactNote','');invalidate();update();});
 formText.addEventListener('input',()=>{extraction=null;invalidate();$('consent').checked=false;note('redactNote','');update();});
