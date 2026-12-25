@@ -3,7 +3,7 @@ import '@fontsource/ibm-plex-sans-arabic/500.css';
 import '@fontsource/ibm-plex-sans-arabic/600.css';
 import '@fontsource/ibm-plex-sans-arabic/700.css';
 import './style.css';
-import {localAnalyze,SAMPLE_CONTRACT,redactPersonal,validateInput,MAX_CHARS} from '../lib/engine.mjs';
+import {localAnalyze,SAMPLE_CONTRACT,redactPersonal,validateInput,MAX_CHARS,MIN_CHARS,AI_MAX_CHARS,AI_MIN_CHARS} from '../lib/engine.mjs';
 import {RULES,RULE_MAP,GROUPS,OFFICIAL_SOURCES,REVIEWED_ON} from '../lib/rules.mjs';
 import {extractDocument} from './extract.mjs';
 const $=id=>document.getElementById(id);
@@ -54,7 +54,7 @@ async function readFile(file,ocr=false){
   const needsOcr=data.scanned>0;
   $('ocrBtn').hidden=!needsOcr||!(data.kind==='pdf'||data.kind==='image');
   if(needsOcr)note('fileMessage',data.warning||'عُثر على صور تحتاج قراءة ضوئية؛ استخدم زر OCR قبل الفحص.','warning');
-  else if(meaningful<80)note('fileMessage','النص المستخرج غير كافٍ. راجع الملف أو استخدم النص اليدوي.','warning');
+  else if(meaningful<MIN_CHARS)note('fileMessage','النص المستخرج غير كافٍ. راجع الملف أو استخدم النص اليدوي.','warning');
   else note('fileMessage',data.warning||'تم استخراج النص بنجاح. راجعه ثم اختر الفحص.','');
  }catch(err){if(seq===ticket){selectedFile=null;extraction=null;note('fileMessage',err.message||'تعذر استخراج النص. جرب TXT أو الصق النص.','error');}}
  finally{if(seq===ticket){busySet(false);}}
@@ -120,10 +120,10 @@ function renderReport(result){
  $('resultDisclaimer').textContent=result.disclaimer+' تاريخ مراجعة المصادر: '+REVIEWED_ON+'.';
  resultEl.hidden=false;resultEl.focus({preventScroll:true});resultEl.scrollIntoView({behavior:'smooth',block:'start'});
 }
-function inputError(){
- const err=validateInput(formText.value);
- if(err==='INVALID_INPUT')return 'أدخل نص عقد عمل واضحًا وكاملًا قدر الإمكان (٨٠ حرفًا على الأقل).';
- if(err==='TEXT_TOO_LONG')return 'نص العقد أطول من ٣٠ ألف حرف؛ قسّمه إلى أجزاء مترابطة، وراجع العقد كاملاً لتجنب الاستنتاجات الناقصة.';
+function inputError(deep=false){
+ const err=validateInput(formText.value,deep?{minChars:AI_MIN_CHARS,maxChars:AI_MAX_CHARS}:{});
+ if(err==='INVALID_INPUT')return deep?'أدخل ٨٠ حرفًا على الأقل للفحص المعمق، أو استخدم الفحص المحلي.':'أدخل بندًا أو عقد عمل واضحًا (٢٠ حرفًا على الأقل). النص القصير قد لا يكفي لتحديد نطاق العقد.';
+ if(err==='TEXT_TOO_LONG')return deep?'الفحص المعمق يستوعب ٣٠ ألف حرف؛ يمكنك فحص العقد الأطول محليًا دون تقسيم.':'نص العقد أطول من ٢٥٠ ألف حرف؛ قسّمه إلى أجزاء مترابطة، وراجع العقد كاملاً لتجنب الاستنتاجات الناقصة.';
  if(extraction?.scanned>0)return 'بعض صفحات المستند لم تُقرأ. استخدم OCR أو ألصق النص الناقص ثم ابدأ الفحص.';
  return null;
 }
@@ -135,7 +135,7 @@ function localRun(){
 $('localBtn').addEventListener('click',localRun);
 $('aiBtn').addEventListener('click',async()=>{
  if(busy||!availability.aiAvailable||!$('consent').checked)return;
- const err=inputError();if(err){note('analysisStatus',err,'warning');return;}
+ const err=inputError(true);if(err){note('analysisStatus',err,'warning');return;}
  if(availability.requiresCode&&!$('accessCode').value.trim()){note('analysisStatus','أدخل رمز الوصول التجريبي.','warning');return;}
  // The user sees the redacted version before any transfer if automated masking changes anything.
  const masked=redactPersonal(formText.value);

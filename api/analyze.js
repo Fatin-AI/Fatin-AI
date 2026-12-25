@@ -1,6 +1,6 @@
 // Fatin AI v2. Never send an unidentified customer's contract to an AI provider by default.
 import {createHmac,timingSafeEqual,randomUUID} from 'node:crypto';
-import {localAnalyze,redactPersonal,validateInput,buildAiContext,validateAndMergeAi} from '../lib/engine.mjs';
+import {localAnalyze,redactPersonal,validateInput,AI_MIN_CHARS,AI_MAX_CHARS,buildAiContext,validateAndMergeAi} from '../lib/engine.mjs';
 
 const MAX_BODY_BYTES=140000, RATE_WINDOW=60*60, PER_CLIENT=5, GLOBAL_DAILY=80;
 const warm=new Map(); let active=0, warmGlobal={day:'',count:0};
@@ -87,7 +87,7 @@ export default async function handler(req,res){
   if(!body||typeof body!=='object'||Array.isArray(body))return respond(res,400,{error:'طلب غير صالح.'});
   if(Buffer.byteLength(JSON.stringify(body))>MAX_BODY_BYTES)return respond(res,413,{error:'حجم الطلب يتجاوز الحد.'});
   const text=typeof body.contractText==='string'?body.contractText.trim():'';
-  const validity=validateInput(text);if(validity)return respond(res,validity==='TEXT_TOO_LONG'?413:400,{error:validity==='TEXT_TOO_LONG'?'قسّم نص العقد أو قلله.':'أدخل نصًا كاملًا قابلًا للفحص.',code:validity});
+  const validity=validateInput(text,{minChars:AI_MIN_CHARS,maxChars:AI_MAX_CHARS});if(validity)return respond(res,validity==='TEXT_TOO_LONG'?413:400,{error:validity==='TEXT_TOO_LONG'?'قسّم نص العقد أو قلله.':'أدخل نصًا كاملًا قابلًا للفحص.',code:validity});
   if(body.consent!==true)return respond(res,400,{error:'يلزم تأكيد الموافقة قبل إرسال أي نص للفحص المعمق.',code:'CONSENT_REQUIRED'});
   const safe=redactPersonal(text).text,profile=scopeProfile(body.profile);
   const base=localAnalyze(safe,profile);

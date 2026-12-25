@@ -46,7 +46,7 @@ test('no explicit indicators never says legally safe',()=>{
  const r=analyze('الإجازة السنوية 21 يومًا بأجر كامل. فترة التجربة 90 يومًا.');assert.equal(r.risk,'no_explicit_flags');assert.match(r.disclaimer,/ليس إقرارًا/);
 });
 test('input bound and page markers',()=>{
- assert.equal(validateInput('س'),'INVALID_INPUT');assert.equal(validateInput('س'.repeat(30001)),'TEXT_TOO_LONG');
+ assert.equal(validateInput('س'),'INVALID_INPUT');assert.equal(validateInput('س'.repeat(250001)),'TEXT_TOO_LONG');assert.equal(validateInput('س'.repeat(30001)),null);assert.equal(validateInput('س'.repeat(20)),null);assert.equal(validateInput('س'.repeat(19)),'INVALID_INPUT');assert.equal(validateInput('س'.repeat(30001),{minChars:80,maxChars:30000}),'TEXT_TOO_LONG');
  assert.equal(splitClauses('[صفحة 2]\nمدة العقد سنة.')[0].page,2);
 });
 test('local redaction removes identifiers, not ordinary salary',()=>{
@@ -71,3 +71,6 @@ test('source IDs are unique and reference HTTPS official domains',()=>{
  for(const r of RULES){const u=new URL(r.source.url);assert.ok(u.protocol==='https:');assert.ok(/(?:hrsd\.gov\.sa|gosi\.gov\.sa|chi\.gov\.sa)$/.test(u.host));}
  for(const r of OFFICIAL_SOURCES)assert.ok(new URL(r.url).protocol==='https:');
 });
+
+
+test('long local contract retains findings at the end without truncating',()=>{const text='عقد عمل. صاحب العمل الطرف الأول. العامل الطرف الثاني. راتب شهري.\n'+('تفاصيل إدارية إضافية عن تنظيم العمل والمراسلات.\n'.repeat(4000))+'فترة التجربة 240 يومًا.';assert.ok(text.length>30000&&text.length<250000);const r=localAnalyze(text,{scope:'private'});assert.ok(r.findings.some(f=>f.rule_id==='L53'&&f.line>4000));});
