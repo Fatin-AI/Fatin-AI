@@ -3,7 +3,19 @@
 const AR=/[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFC]/gu;
 const LAT=/[A-Za-z]/g;
 export const scriptCounts=text=>({ar:(String(text).match(AR)||[]).length,en:(String(text).match(LAT)||[]).length,bad:(String(text).match(/[\uFFFD\uE000-\uF8FF]/g)||[]).length});
-const clean=s=>String(s).normalize('NFKC').replace(/[\u0000\u200E\u200F\u202A-\u202E\u064B-\u0652]/g,'');
+const clean=s=>String(s).normalize('NFKC').replace(/[\u0000\u200B-\u200F\u2060\uFEFF\u202A-\u202E\u064B-\u0652]/g,'');
+// Runs of isolated Arabic characters indicate a broken text layer. We never guess
+// the missing word boundaries; the rendered page is a more trustworthy source.
+export function fragmentedArabic(value){
+ const text=clean(value).replace(/\[العمود العربي — يمين\]|\[عناصر مشتركة\]|\[صفحة \d+\]/g,'');
+ const word=/^[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF]+$/u;
+ let singles=0,total=0,run=0,longest=0;
+ for(const token of text.split(/\s+/)){
+  const t=token.replace(/^[،؛.:()\[\]«»]+|[،؛.:()\[\]«»]+$/g,'');
+  if(word.test(t)){total++;if(t.length===1){singles++;run++;longest=Math.max(longest,run);}else run=0;}else run=0;
+ }
+ return longest>=5||(singles>=8&&singles/Math.max(1,total)>.55);
+}
 function points(items,viewport){
  return items.filter(i=>typeof i.str==='string'&&clean(i.str)&&Array.isArray(i.transform)).map(i=>{
   const [a,b,c,d,x,y]=i.transform,scale=Math.hypot(a,b)||1,w=Math.abs(i.width||0);
@@ -48,7 +60,7 @@ export function extractSpatial(items,viewport,{layout='auto'}={}){
  const pos=points(items,viewport);
  const fallback=items.filter(i=>typeof i.str==='string').map(i=>clean(i.str)+(i.hasEOL?'\n':' ')).join('').trim();
  if(!pos.length)return {text:fallback,bilingual:false,needsOcr:true,split:0.5};
- if(layout==='single'){const text=readingRows(pos);const c=scriptCounts(text);return {text,bilingual:false,needsOcr:text.length<24||c.bad>Math.max(3,(c.ar+c.en)*.08),split:.5};}
+ if(layout==='single'){const text=readingRows(pos);const c=scriptCounts(text);return {text,bilingual:false,needsOcr:fragmentedArabic(text)||text.length<24||c.bad>Math.max(3,(c.ar+c.en)*.08),split:.5};}
  let best=null;
  for(let i=42;i<=58;i+=2){
   const cut=viewport.width*i/100;
@@ -62,10 +74,10 @@ export function extractSpatial(items,viewport,{layout='auto'}={}){
  if(layout==='bilingual'||best.signal){
   const right=readingRows(best.right,'rtl'),left=readingRows(best.left,'ltr'),shared=readingRows(best.shared);
   const text=columnText(right,left,shared),sc=scriptCounts(text);
-  return {text,bilingual:true,split:best.split,needsOcr:best.rc.ar<8||best.lc.en<8||best.rc.bad>Math.max(3,best.rc.ar*.08)||best.lc.bad>Math.max(3,best.lc.en*.08)||sc.bad>5};
+  return {text,bilingual:true,split:best.split,needsOcr:fragmentedArabic(right)||fragmentedArabic(shared)||best.rc.ar<8||best.lc.en<8||best.rc.bad>Math.max(3,best.rc.ar*.08)||best.lc.bad>Math.max(3,best.lc.en*.08)||sc.bad>5};
  }
  const text=readingRows(pos),c=scriptCounts(text);
- return {text,bilingual:false,split:.5,needsOcr:text.length<24||c.bad>Math.max(3,(c.ar+c.en)*.08)};
+ return {text,bilingual:false,split:.5,needsOcr:fragmentedArabic(text)||text.length<24||c.bad>Math.max(3,(c.ar+c.en)*.08)};
 }
 // The raster split is only an estimate. Explicit two-column mode falls back to the centre.
 export function detectRasterGutter(rgba,w,h){

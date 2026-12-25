@@ -13,3 +13,13 @@ test('bilingual extraction orders independent columns and preserves Arabic words
 test('explicit bilingual mode signals missing Arabic instead of silently accepting English',()=>{const r=extractSpatial([it('Employment contract',40,730,210),it('Employee salary',40,700,150)],viewport,{layout:'bilingual'});assert.equal(r.needsOcr,true);});
 test('single-column text is not split unnecessarily',()=>{const r=extractSpatial([it('عقد عمل بين صاحب العمل والعامل',220,700,520),it('فترة التجربة 180 يوما.',520,660,220)],viewport);assert.equal(r.bilingual,false);assert.match(r.text,/عقد عمل/);});
 test('raster gutter recognizes a persistent central gap',()=>{const w=100,h=100,a=new Uint8ClampedArray(w*h*4).fill(255);for(let y=15;y<85;y++){for(let x=10;x<40;x++){const i=(y*w+x)*4;a[i]=a[i+1]=a[i+2]=0;}for(let x=60;x<90;x++){const i=(y*w+x)*4;a[i]=a[i+1]=a[i+2]=0;}}assert.equal(detectRasterGutter(a,w,h).bilingual,true);});
+test('a text layer with spaced Arabic glyphs requires OCR instead of false review',()=>{
+ const r=extractSpatial([it('ع ق د ع م ل م ح د د ا ل م د ة',440,700,330),it('Employment contract',30,700,210),it('Employer: Demo',30,670,160)],viewport,{layout:'bilingual'});
+ assert.equal(r.bilingual,true);assert.equal(r.needsOcr,true);
+});
+test('ordinary Arabic and isolated list lettering do not trigger the fragmentation check',async()=>{
+ const {fragmentedArabic}=await import('../src/pdf-layout.mjs');
+ assert.equal(fragmentedArabic('عقد عمل محدد المدة. أ ب ج د\nفترة التجربة 240 يوما.'),false);
+ assert.equal(fragmentedArabic('ع ق د ع م ل م ح د د ا ل م د ة'),true);
+ assert.equal(fragmentedArabic('ع\u200cق\u200cد عمل محدد المدة'),false);
+});

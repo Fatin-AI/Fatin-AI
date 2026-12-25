@@ -6,6 +6,7 @@ import './style.css';
 import {localAnalyze,SAMPLE_CONTRACT,redactPersonal,validateInput,MAX_CHARS,MIN_CHARS,AI_MAX_CHARS,AI_MIN_CHARS} from '../lib/engine.mjs';
 import {RULES,RULE_MAP,GROUPS,OFFICIAL_SOURCES,REVIEWED_ON} from '../lib/rules.mjs';
 import {extractDocument} from './extract.mjs';
+import {fragmentedArabic} from './pdf-layout.mjs';
 const $=id=>document.getElementById(id);
 const ar=new Intl.NumberFormat('ar-SA',{numberingSystem:'arab'});
 const resultEl=$('results'), formText=$('contract'), localBtn=$('localBtn'), aiBtn=$('aiBtn');
@@ -125,7 +126,7 @@ function inputError(deep=false){
  const err=validateInput(formText.value,deep?{minChars:AI_MIN_CHARS,maxChars:AI_MAX_CHARS}:{});
  if(err==='INVALID_INPUT')return deep?'أدخل ٨٠ حرفًا على الأقل للفحص المعمق، أو استخدم الفحص المحلي.':'أدخل بندًا أو عقد عمل واضحًا (٢٠ حرفًا على الأقل). النص القصير قد لا يكفي لتحديد نطاق العقد.';
  if(err==='TEXT_TOO_LONG')return deep?'الفحص المعمق يستوعب ٣٠ ألف حرف؛ يمكنك فحص العقد الأطول محليًا دون تقسيم.':'نص العقد أطول من ٢٥٠ ألف حرف؛ قسّمه إلى أجزاء مترابطة، وراجع العقد كاملاً لتجنب الاستنتاجات الناقصة.';
- if(extraction?.scanned>0)return 'بعض صفحات المستند لم تُقرأ. استخدم OCR أو ألصق النص الناقص ثم ابدأ الفحص.';
+ if(extraction?.scanned>0||fragmentedArabic(formText.value))return 'النص العربي غير مكتمل أو حروفه مقطّعة. أعد القراءة الضوئية أو صحّح النص قبل الفحص حتى لا تحصل على نتيجة مضللة.';
  return null;
 }
 function localRun(){
