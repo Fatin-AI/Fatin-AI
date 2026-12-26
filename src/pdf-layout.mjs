@@ -9,12 +9,17 @@ const clean=s=>String(s).normalize('NFKC').replace(/[\u0000\u200B-\u200F\u2060\u
 export function fragmentedArabic(value){
  const text=clean(value).replace(/\[العمود العربي — يمين\]|\[عناصر مشتركة\]|\[صفحة \d+\]/g,'');
  const word=/^[\u0621-\u063A\u0641-\u064A\u066E-\u06D3\u06FA-\u06FF]+$/u;
- let singles=0,total=0,run=0,longest=0;
+ let singles=0,total=0,run=0,longest=0,mixed=0;
+ // Invalid font encodings may replace Arabic ligatures with Latin/extended Latin
+ // glyphs inside an otherwise Arabic word. A single mixed identifier is common;
+ // repeated intra-word script changes are a strong sign of corrupted PDF text.
+ const mixedWord=/[\p{Script=Arabic}][\p{Script=Latin}]+[\p{Script=Arabic}]/u;
  for(const token of text.split(/\s+/)){
   const t=token.replace(/^[،؛.:()\[\]«»]+|[،؛.:()\[\]«»]+$/g,'');
+  if(mixedWord.test(t))mixed++;
   if(word.test(t)){total++;if(t.length===1){singles++;run++;longest=Math.max(longest,run);}else run=0;}else run=0;
  }
- return longest>=5||(singles>=8&&singles/Math.max(1,total)>.55);
+ return mixed>=2||longest>=5||(singles>=8&&singles/Math.max(1,total)>.55);
 }
 function points(items,viewport){
  return items.filter(i=>typeof i.str==='string'&&clean(i.str)&&Array.isArray(i.transform)).map(i=>{

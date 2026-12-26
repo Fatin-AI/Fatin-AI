@@ -23,3 +23,11 @@ test('ordinary Arabic and isolated list lettering do not trigger the fragmentati
  assert.equal(fragmentedArabic('ع ق د ع م ل م ح د د ا ل م د ة'),true);
  assert.equal(fragmentedArabic('ع\u200cق\u200cد عمل محدد المدة'),false);
 });
+test('repeated embedded foreign glyphs in Arabic words trigger automatic OCR',async()=>{
+ const {fragmentedArabic}=await import('../src/pdf-layout.mjs');
+ const damaged='عقد عمل محدد اDŽمدة\nمدة اDŽتجربة 240 يوما.\nاƾجر اDŽشهري 5000 ريال.';
+ assert.equal(fragmentedArabic(damaged),true);
+ assert.equal(fragmentedArabic('عقد عمل بصيغة PDF ورقم AB123 وتاريخ 2026'),false);
+ const r=extractSpatial([it(damaged,425,700,320)],viewport,{layout:'single'});
+ assert.equal(r.needsOcr,true);
+});
